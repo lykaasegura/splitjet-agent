@@ -1,0 +1,51 @@
+# Governing: GOV-0003
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: tripsplit-agent
+  annotations:
+    run.googleapis.com/ingress: internal-and-cloud-load-balancing
+spec:
+  template:
+    metadata:
+      annotations:
+        autoscaling.knative.dev/minScale: "0"
+        autoscaling.knative.dev/maxScale: "5"
+        run.googleapis.com/cloudsql-instances: YOUR_PROJECT_ID:us-central1:tripsplit-pg
+    spec:
+      serviceAccountName: tripsplit-runtime@YOUR_PROJECT_ID.iam.gserviceaccount.com
+      containers:
+        - image: us-central1-docker.pkg.dev/YOUR_PROJECT_ID/tripsplit/tripsplit-agent:latest
+          ports:
+            - containerPort: 8080
+          env:
+            - name: GCP_PROJECT_ID
+              value: YOUR_PROJECT_ID
+            - name: GCP_LOCATION
+              value: us-central1
+            - name: TRIPSPLIT_FAST_MODEL
+              value: gemini-3.8-flash
+            - name: TRIPSPLIT_REASONING_MODEL
+              value: gemini-4-neon
+            - name: AGENT_ENGINE_ID
+              value: YOUR_AGENT_ENGINE_ID
+            - name: MODEL_ARMOR_TEMPLATE_NAME
+              value: projects/YOUR_PROJECT_ID/locations/us-central1/templates/tripsplit-guard
+            - name: ENABLE_CLOUD_DLP
+              value: "true"
+            - name: OTEL_TO_CLOUD
+              value: "true"
+            - name: GOOGLE_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: tripsplit-gemini-api-key
+                  key: latest
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: tripsplit-database-url
+                  key: latest
+          resources:
+            limits:
+              cpu: "1"
+              memory: 1Gi

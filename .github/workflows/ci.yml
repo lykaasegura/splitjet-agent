@@ -1,0 +1,50 @@
+# Governing: REQ-0010
+# Governing: GOV-0003
+name: TripSplit CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install hash-pinned dependencies
+        run: |
+          python -m pip install --no-cache-dir --require-hashes -r requirements.txt -r requirements-dev.txt
+
+      - name: Validate Cloud Run declarative manifest
+        run: |
+          python - << 'EOF'
+          from pathlib import Path
+          import yaml
+
+          manifest = yaml.safe_load(Path("deploy/cloud-run-service.yaml").read_text(encoding="utf-8"))
+          assert manifest["apiVersion"] == "serving.knative.dev/v1"
+          assert manifest["kind"] == "Service"
+          annotations = manifest["metadata"]["annotations"]
+          assert annotations["run.googleapis.com/ingress"] == "internal-and-cloud-load-balancing"
+          spec = manifest["spec"]["template"]["spec"]
+          assert "YOUR_PROJECT_ID" in spec["serviceAccountName"]
+          env = spec["containers"][0]["env"]
+          secret_keys = [e["name"] for e in env if "valueFrom" in e and "secretKeyRef" in e["valueFrom"]]
+          assert "GOOGLE_API_KEY" in secret_keys and "DATABASE_URL" in secret_keys
+          EOF
+
+      - name: Run TripSplit test suite
+        run: |
+          pytest -v
